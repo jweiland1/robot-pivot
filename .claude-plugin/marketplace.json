@@ -1,0 +1,11 @@
+{
+  "name": "robot-pivots",
+  "owner": { "name": "jweiland1" },
+  "plugins": [
+    {
+      "name": "robot-pivots",
+      "source": "./",
+      "description": "Set pivot points and joints on robot 3D models in Blender for Unity (VRS / Virtual FTC)."
+    }
+  ]
+}

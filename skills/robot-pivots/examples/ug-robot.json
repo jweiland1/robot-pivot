@@ -1,0 +1,23 @@
+{
+  "_comment": "UG robot.fbx (Fusion 360 export: up = -Y, intake/front = +Z). Wheels, intake and flywheels use bounding-box centres; the arm pivots are estimates.",
+  "root": "UG into ecode v5",
+  "up": "-Y",
+  "front": "+Z",
+  "center_on": ["leftwheelshrinka v2 (1):1", "leftwheelshrinka v2:1", "right mec wheelshrink v1 (1):1", "right mec wheelshrink v1:1"],
+  "joints": [
+    {"name": "wheel leftwheelshrinka v2 (1)", "objects": ["leftwheelshrinka v2 (1):1"], "type": "wheel", "axis": "-X"},
+    {"name": "wheel leftwheelshrinka v2", "objects": ["leftwheelshrinka v2:1"], "type": "wheel", "axis": "+X"},
+    {"name": "wheel right mec wheelshrink v1 (1)", "objects": ["right mec wheelshrink v1 (1):1"], "type": "wheel", "axis": "-X"},
+    {"name": "wheel right mec wheelshrink v1", "objects": ["right mec wheelshrink v1:1"], "type": "wheel", "axis": "+X"},
+    {"name": "intake", "objects": ["axle:1", "Wheels:1", "Wheels:2", "Wheels:3", "Wheels:4", "Wheels:5"], "type": "revolute", "axis": "-X", "at": ["axle:1", "axle:1", "axle:1"]},
+    {"name": "flywheel 1", "objects": ["flywheels:1"], "type": "revolute", "axis": "-Y"},
+    {"name": "flywheel 2", "objects": ["flywheels:2"], "type": "revolute", "axis": "-Y"},
+    {"name": "arm base", "objects": ["arm v30:1"], "type": "revolute", "axis": "-Y", "at": ["base:1", "base:1", "base:1"], "estimated": true},
+    {"name": "arm shoulder", "parent": "arm base", "objects": ["green:1"], "type": "revolute", "axis": "-Z", "end": "-Y", "inset": 0.0342, "estimated": true},
+    {"name": "arm elbow", "parent": "arm shoulder", "objects": ["yellow :1"], "type": "revolute", "axis": "-Z", "at": ["green:1", "yellow :1", "yellow :1"], "estimated": true},
+    {"name": "arm elbow 2", "parent": "arm elbow", "objects": ["purple:1"], "type": "revolute", "axis": "-Z", "at": ["purple:1", "yellow :1", "purple:1"], "estimated": true},
+    {"name": "wrist", "parent": "arm elbow 2", "objects": ["shell:2", "Gripper 1 assembly v2:1"], "type": "revolute", "axis": "-Z", "at": ["shell:2", "shell:2", "shell:2"], "estimated": true},
+    {"name": "gripper left jaw", "parent": "wrist", "objects": ["left jaw:1", "left pad\\:1"], "type": "revolute", "axis": "-X", "at": ["left jaw:1", "left jaw:1", "left jaw:1"], "end": "-Z", "inset": 0.005, "estimated": true},
+    {"name": "gripper right jaw", "parent": "wrist", "objects": ["right jaw:1"], "type": "revolute", "axis": "-X", "end": "-Z", "inset": 0.005, "estimated": true}
+  ]
+}

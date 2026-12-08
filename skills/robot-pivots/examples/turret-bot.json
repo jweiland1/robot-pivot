@@ -1,0 +1,20 @@
+{
+  "_comment": "turret bot full.blend (Fusion 360 export: up = -Y, intake/front = -Z). Pivot positions are in the model's own frame, metres.",
+  "root": "Full robot assmebly (1) v2",
+  "up": "-Y",
+  "front": "-Z",
+  "center_on": ["Wheel assembly v1:1", "Wheel assembly v1 (1):1", "Wheel assembly v1 (2):1", "Wheel assembly v1 (3):1"],
+  "joints": [
+    {"name": "turret", "objects": ["v4 turret(og kuntucky turret versions) v22:1"], "type": "revolute", "axis": "-Y", "at": [-0.0495, -0.2165, 0.2628], "limits": ["0", "3.1416"]},
+    {"name": "flywheel", "parent": "turret", "objects": ["3626-0014-0096 v2:1"], "type": "revolute", "axis": "+X", "at": [-0.0497, -0.2717, 0.1616]},
+    {"name": "hood", "parent": "turret", "objects": ["adj shooter big gear v3 v40 v1:1"], "type": "revolute", "axis": "+X", "at": [-0.0497, -0.2717, 0.1616], "limits": ["-0.2618", "0.2618"]},
+    {"name": "intake roller", "objects": ["transfer wheels v1 v1:1"], "type": "revolute", "axis": "+X", "at": [-0.0576, -0.1346, -0.0197]},
+    {"name": "transfer roller 1", "objects": ["transfer wheels v1 v1 (1):1"], "type": "revolute", "axis": "+X", "at": [-0.0576, -0.1392, 0.0522]},
+    {"name": "transfer roller 2", "objects": ["transfer wheels v1 v1 (2):1"], "type": "revolute", "axis": "+X", "at": [-0.0508, -0.1467, 0.1239]},
+    {"name": "transfer roller 3", "objects": ["transfer wheels v1 v1 (3):1"], "type": "revolute", "axis": "+X", "at": [-0.0576, -0.1800, 0.1877]},
+    {"name": "wheel front right", "objects": ["Wheel assembly v1:1"], "type": "wheel", "axis": "-X"},
+    {"name": "wheel back right", "objects": ["Wheel assembly v1 (1):1"], "type": "wheel", "axis": "-X"},
+    {"name": "wheel front left", "objects": ["Wheel assembly v1 (2):1"], "type": "wheel", "axis": "+X"},
+    {"name": "wheel back left", "objects": ["Wheel assembly v1 (3):1"], "type": "wheel", "axis": "+X"}
+  ]
+}

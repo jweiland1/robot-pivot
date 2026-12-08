@@ -82,7 +82,18 @@ Scripts live in this skill's `scripts/` folder. Call them by absolute path.
    `--min-size 0.03`. In Unity, copy `unity/RobotColliderPostprocessor.cs` from this plugin's repo into
    `Assets/Editor/`. It turns `UCX_` objects into convex MeshColliders on import.
 
-6. **Report**: list the files, the joints for each robot, and which pivots are estimated. Mention any closed-loop
+6. **VRS / Virtual FTC folder** (when the robot goes into a VRS sim such as BioBuzz, which imports
+   `robotfile.urdf` + `unitycomp_N.stl`, not FBX):
+   ```
+   blender --background --python scripts/to_vrs.py -- "<name> pivoted.blend" "<out>/vrs/<name>" --name "<name>" [--exclude "obj;PIVOT branch"]
+   ```
+   This writes one STL per moving body (mm), joint origins in cm (Y up, front +Z), wheel joints with no STL (the
+   importer spawns its own wheels), drive motors named frontLeft/frontRight/backLeft/backRight, a motor for each
+   free joint and a servo for each limited one. Use `--exclude` for game pieces and for sub-assemblies that aren't
+   mounted on the robot. To check it, run `pivots.py -- urdf` on the new folder and look at the render.
+   For a VRS folder that has joints but no motors, run `python scripts/vrs_motors.py "<folder>"`.
+
+7. **Report**: list the files, the joints for each robot, and which pivots are estimated. Mention any closed-loop
    joints (a URDF link with two parents): the script keeps the first joint and stores the other in an `extra_joint`
    property on the part.
 

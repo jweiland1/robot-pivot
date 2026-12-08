@@ -4,6 +4,7 @@ A Claude skill (packaged as a Claude Code plugin) that prepares robot 3D models 
 
 - **Pivot points and joints.** Every moving part (wheels, rollers, flywheels, turrets, lifts, arms, claws) gets its origin on its hinge or slide axis. Parts are parented in joint order: chassis → lift → arm → claw.
 - **Colliders.** Convex `UCX_` collider meshes are attached to each moving part. Openings such as intakes and U-shaped frames stay open.
+- **VRS / Virtual FTC export.** It converts any pivoted robot into a `robotfile.urdf` + `unitycomp_N.stl` folder with drive and mechanism motors, ready for the VRS robot importer (for example BioBuzz). `vrs_motors.py` adds motors to a VRS folder that has none.
 - **Unity-ready output.** You get a new `.blend` and a `.fbx` (Apply Transform, Y up). Your source files are never modified.
 
 Ask Claude something like *"add pivots, joints and colliders to the robots in D:\robots"*.
@@ -41,6 +42,8 @@ blender --background --python skills/robot-pivots/scripts/inspect_model.py -- "r
 blender --background --python skills/robot-pivots/scripts/pivots.py -- urdf "robot folder" "out/robot pivoted.blend"
 blender --background --python skills/robot-pivots/scripts/pivots.py -- spec "robot.fbx" "spec.json" "out/robot pivoted.blend"
 blender --background --python skills/robot-pivots/scripts/colliders.py -- "out/robot pivoted.blend"
+blender --background --python skills/robot-pivots/scripts/to_vrs.py -- "out/robot pivoted.blend" "out/vrs/robot" --name "robot"
+python skills/robot-pivots/scripts/vrs_motors.py "existing VRS folder"
 ```
 
 See [`skills/robot-pivots/SKILL.md`](skills/robot-pivots/SKILL.md) for the spec format.

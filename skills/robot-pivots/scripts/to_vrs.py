@@ -1,0 +1,168 @@
+"""Convert a pivoted robot (.blend from pivots.py) into a VRS / Virtual FTC importer folder:
+robotfile.urdf + one binary STL per moving body (unitycomp_N.stl), with drive motors and mechanism
+motors/servos, ready for the VRS robot importer (e.g. BioBuzz).
+
+  blender --background --python to_vrs.py -- <robot pivoted.blend> <out folder> [options]
+
+Options
+  --name "Robot name"        robot name in the URDF (default: file name)
+  --exclude "obj1;obj2"      objects to leave out (separate with ;) (game pieces, display stands, loose sub-assemblies);
+                             a pivot name such as "PIVOT arm base" drops that whole branch
+  --chassis-tris 60000       triangle budget for the chassis STL (other bodies: --part-tris 8000)
+  --mass 9                   total robot mass in kg, shared by volume (default 9)
+
+VRS format (see the robotimporter URDF parser): STL vertices in mm, joint origins in cm, Y up,
+right-handed, front = +Z. Joint origins are in the robot frame, not relative to the parent.
+Drive wheels become wheel joints with no STL (the importer spawns its own wheel); their axis points
+inward. Free-spinning joints get a motor, limited revolute joints get a servo, prismatic joints a motor.
+Parts smaller than 10 mm (screws, pins, bearing balls) are dropped. UCX_ colliders are ignored.
+"""
+import bpy, bmesh, sys, os, struct, math
+import numpy as np
+
+a = sys.argv[sys.argv.index("--") + 1:]
+SRC, OUT = os.path.abspath(a[0]), os.path.abspath(a[1])
+opt = lambda k, d: a[a.index(k) + 1] if k in a else d
+NAME = opt("--name", os.path.splitext(os.path.basename(SRC))[0].replace(" pivoted", ""))
+EXCLUDE = [s.strip() for s in opt("--exclude", "").split(";") if s.strip()]
+CH_TRIS, PART_TRIS = int(opt("--chassis-tris", 60000)), int(opt("--part-tris", 8000))
+MASS = float(opt("--mass", 9))
+MIN_DIAG = 0.010
+
+bpy.ops.wm.open_mainfile(filepath=SRC)
+O = bpy.data.objects
+os.makedirs(OUT, exist_ok=True)
+
+
+def b2v(p):  # Blender (Z up, front -Y) -> VRS (Y up, front +Z)
+    p = np.asarray(p, float); return np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1)
+
+
+def excluded(o):
+    while o is not None:
+        if o.name in EXCLUDE: return True
+        o = o.parent
+    return False
+
+
+is_pivot = lambda o: "joint_type" in o and o["joint_type"] in ("revolute", "wheel", "prismatic", "continuous")
+roots = [o for o in O if o.parent is None and o.get("joint_type") == "root"]
+if not roots:  # pivots.py urdf-mode output: the parentless link mesh is the chassis
+    roots = [o for o in O if o.parent is None and o.type in ('MESH', 'EMPTY') and any(is_pivot(c) for c in o.children_recursive)]
+ROOT = roots[0]
+
+
+def body_of(o):
+    while o is not None and not (o is ROOT or is_pivot(o)): o = o.parent
+    return o
+
+
+bodies = [ROOT] + [o for o in ROOT.children_recursive if is_pivot(o) and not excluded(o)]
+parts = {b.name: [] for b in bodies}
+for m in O:
+    if m.type != 'MESH' or m.name.startswith("UCX_") or m.hide_render or excluded(m) or len(m.data.vertices) == 0: continue
+    b = body_of(m)
+    if b is not None and b.name in parts: parts[b.name].append(m)
+
+
+def tris(m):
+    me = m.data; me.calc_loop_triangles()
+    v = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', v); v = v.reshape(-1, 3)
+    v = v @ np.array(m.matrix_world.to_3x3()).T + np.array(m.matrix_world.translation)
+    t = np.empty(len(me.loop_triangles) * 3, dtype=np.int64); me.loop_triangles.foreach_get('vertices', t)
+    return v, t.reshape(-1, 3)
+
+
+def body_mesh(name, objs, target):
+    V, T, off, dropped = [], [], 0, 0
+    for m in objs:
+        v, t = tris(m)
+        if np.linalg.norm(v.max(0) - v.min(0)) < MIN_DIAG: dropped += 1; continue
+        V.append(v); T.append(t + off); off += len(v)
+    if not V: return None, dropped
+    me = bpy.data.meshes.new("vrs_" + name); me.from_pydata(np.vstack(V).tolist(), [], np.vstack(T).tolist())
+    ob = bpy.data.objects.new("vrs_" + name, me); bpy.context.scene.collection.objects.link(ob)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00005); bm.to_mesh(me); bm.free()
+    for _ in range(4):  # collapse stalls on many loose pieces; repeat until near the budget
+        if len(ob.data.polygons) <= target * 1.2: break
+        mod = ob.modifiers.new("dec", 'DECIMATE'); mod.ratio = target / len(ob.data.polygons); mod.use_collapse_triangulate = True
+        dg = bpy.context.evaluated_depsgraph_get(); nm = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+        ob.modifiers.clear(); ob.data = nm
+    v, t = tris(ob)
+    return (v, t), dropped
+
+
+def write_stl(path, v, t):
+    P = b2v(v) * 1000.0; tri = P[t]
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ln = np.linalg.norm(n, axis=1, keepdims=True); ln[ln == 0] = 1
+    rec = np.zeros(len(t), dtype=[('n', '<f4', 3), ('v', '<f4', 9), ('a', '<u2')])
+    rec['n'] = n / ln; rec['v'] = tri.reshape(-1, 9)
+    with open(path, 'wb') as f:
+        f.write(b"STLB VRS export (robot-pivots)".ljust(80, b' ')); f.write(struct.pack('<I', len(t))); f.write(rec.tobytes())
+
+
+fmt = lambda p: "%.4f %.4f %.4f" % tuple(p)
+links, joints, motors, servos, log = [], [], [], [], []
+link_of, vols = {}, {}
+n = 0
+for b in bodies:
+    lname = "unitycomp_%d" % n; n += 1; link_of[b.name] = lname
+    jt = b.get("joint_type", "root")
+    if jt == "wheel":
+        vols[lname] = None; continue  # VRS spawns its own wheel
+    mesh, dropped = body_mesh(lname, parts[b.name], CH_TRIS if b is ROOT else PART_TRIS)
+    if mesh is None:
+        vols[lname] = 0.0; log.append("%s (%s): no mesh" % (lname, b.name)); continue
+    v, t = mesh
+    write_stl(os.path.join(OUT, lname + ".stl"), v, t)
+    ext = v.max(0) - v.min(0); vols[lname] = float(np.prod(np.maximum(ext, 0.005)))
+    log.append("%s %-34s %6d tris, %d tiny parts dropped" % (lname, b.name, len(t), dropped))
+
+total = sum(x for x in vols.values() if x) or 1.0
+for l, vol in vols.items():
+    if vol is None: continue
+    m = MASS * 0.7 if l == "unitycomp_0" else max(0.05, min(2.0, MASS * 0.3 * vol / max(total - vols["unitycomp_0"], 1e-9)))
+    links.append('\t<link name="%s">\n\t\t<mass value="%.3f"/>\n\t</link>' % (l, m))
+
+wheels = []
+_w = [b2v(np.array(b.matrix_world.translation))[0] * 100 for b in bodies[1:] if b["joint_type"] == "wheel"]
+WCX = float(np.mean(_w)) if _w else 0.0
+for j, b in enumerate(bodies[1:]):
+    jt = b["joint_type"]; par = body_of(b.parent)
+    origin = b2v(np.array(b.matrix_world.translation)) * 100.0
+    axis = b2v(np.array(b["axis"], float)); axis = axis / (np.linalg.norm(axis) or 1)
+    lo, up = b.get("limit_lower", ""), b.get("limit_upper", "")
+    jn = "unityjoint_%d" % j
+    if jt == "wheel":
+        axis = np.array([-1.0 if origin[0] > WCX else 1.0, 0, 0])  # inward
+        wheels.append((jn, origin))
+        extra = '\t\t<limit lower="" upper=""/>\n\t\t<wheel type="2:0" offset="+/0" color="#5A88FF/#231F20"/>'
+        jtype = "revolute"
+    else:
+        jtype = "prismatic" if jt == "prismatic" else "revolute"
+        extra = '\t\t<limit lower="%s" upper="%s"/>' % (lo, up)
+        label = b.name.replace("PIVOT ", "").split(" (")[0]
+        if jt != "prismatic" and lo not in ("", None) and up not in ("", None):
+            servos.append((label, jn))
+        else:
+            motors.append((label, jn))
+    joints.append('\t<joint name="%s" type="%s">\n\t\t<parent link="%s"/>\n\t\t<child link="%s"/>\n\t\t<axis xyz="%s"/>\n\t\t<origin xyz="%s"/>\n%s\n\t</joint>'
+                  % (jn, jtype, link_of[par.name], link_of[b.name], fmt(axis), fmt(origin), extra))
+
+# drive motors named by wheel position (front = +Z, left = +X in the VRS frame)
+M = []
+for i, (jn, o) in enumerate(sorted(wheels, key=lambda w: (-w[1][0], -w[1][2]))):
+    nm = ("front" if o[2] > np.mean([w[1][2] for w in wheels]) else "back") + ("Left" if o[0] > WCX else "Right")
+    M.append('\t<motor name="%s" index="%d" brand="3" ratio="20:1"><override rpm="300" torque="297.4" encoder="560"/><powered joints="%s + 1"/></motor>' % (nm, i, jn))
+k = len(M)
+for label, jn in motors:
+    M.append('\t<motor name="%s" index="%d" brand="3" ratio="20:1"><override rpm="300" torque="297.4" encoder="560"/><powered joints="%s + 1"/></motor>' % (label, k, jn)); k += 1
+for i, (label, jn) in enumerate(servos):
+    M.append('\t<servo name="%s" index="%d" brand="0" ratio="0" continuous="false"><override rpm="0.5" torque="13.5"/><powered joints="%s + 1"/></servo>' % (label, i, jn))
+
+xml = '<?xml version="1.0" ?>\n<robot name="%s">\n%s\n%s\n%s\n</robot>\n' % (NAME, "\n".join(links), "\n".join(joints), "\n".join(M))
+open(os.path.join(OUT, "robotfile.urdf"), "w", newline="\n").write(xml)
+log.append("motors: " + ", ".join(m.split('name="')[1].split('"')[0] for m in M))
+open(os.path.join(OUT, "_vrs_export.txt"), "w").write("\n".join(log))
+print("\n".join("VRS " + s for s in log)); print("DONE", OUT)

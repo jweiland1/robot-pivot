@@ -15,7 +15,7 @@ You need [Claude Code](https://claude.com/claude-code) and **Blender 4.x** (free
 In Claude Code:
 
 ```
-/plugin marketplace add jweiland1/robot-pivots
+/plugin marketplace add jweiland1/robot-pivot
 /plugin install robot-pivots@robot-pivots
 ```
 

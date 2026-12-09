@@ -150,14 +150,25 @@ for j, b in enumerate(bodies[1:]):
     joints.append('\t<joint name="%s" type="%s">\n\t\t<parent link="%s"/>\n\t\t<child link="%s"/>\n\t\t<axis xyz="%s"/>\n\t\t<origin xyz="%s"/>\n%s\n\t</joint>'
                   % (jn, jtype, link_of[par.name], link_of[b.name], fmt(axis), fmt(origin), extra))
 
-# drive motors named by wheel position (front = +Z, left = +X in the VRS frame)
-M = []
-for i, (jn, o) in enumerate(sorted(wheels, key=lambda w: (-w[1][0], -w[1][2]))):
-    nm = ("front" if o[2] > np.mean([w[1][2] for w in wheels]) else "back") + ("Left" if o[0] > WCX else "Right")
-    M.append('\t<motor name="%s" index="%d" brand="3" ratio="20:1"><override rpm="300" torque="297.4" encoder="560"/><powered joints="%s + 1"/></motor>' % (nm, i, jn))
-k = len(M)
+# Drive motors, placed by wheel position (front = +Z, left = +X in the VRS frame).
+# The game drives motor index 0 = front-left, 1 = back-left, 2 = front-right, 3 = back-right,
+# and right-side wheels must be powered "- 1" or the two sides fight. Ratio must be a plain
+# integer: the importer reads it with int.TryParse ("20:1" fails).
+MOTOR = '\t<motor name="%s" index="%d" brand="3" ratio="20"><override rpm="300" torque="297.4" encoder="560"/><powered joints="%s"/></motor>'
+DRIVE_SLOT = {"frontLeft": 0, "backLeft": 1, "frontRight": 2, "backRight": 3}
+MAX_MOTORS = 7  # BioBuzz has drive slots for motor index 0..6
+M, used = [], set()
+WCZ = float(np.mean([w[1][2] for w in wheels])) if wheels else 0.0
+for jn, o in wheels:
+    nm = ("front" if o[2] > WCZ else "back") + ("Left" if o[0] > WCX else "Right")
+    if nm in used: log.append("WARNING: two wheels at %s; %s gets no motor" % (nm, jn)); continue
+    used.add(nm)
+    M.append((DRIVE_SLOT[nm], MOTOR % (nm, DRIVE_SLOT[nm], "%s %s 1" % (jn, "-" if nm.endswith("Right") else "+"))))
+M = [m for _, m in sorted(M)]
+k = 4
 for label, jn in motors:
-    M.append('\t<motor name="%s" index="%d" brand="3" ratio="20:1"><override rpm="300" torque="297.4" encoder="560"/><powered joints="%s + 1"/></motor>' % (label, k, jn)); k += 1
+    if k >= MAX_MOTORS: log.append("WARNING: no motor slot left for %s (%s); max %d motors" % (label, jn, MAX_MOTORS)); continue
+    M.append(MOTOR % (label, k, "%s + 1" % jn)); k += 1
 for i, (label, jn) in enumerate(servos):
     M.append('\t<servo name="%s" index="%d" brand="0" ratio="0" continuous="false"><override rpm="0.5" torque="13.5"/><powered joints="%s + 1"/></servo>' % (label, i, jn))
 

@@ -3,7 +3,9 @@
   python vrs_motors.py <robot folder> [--force]
   (or: blender --background --python vrs_motors.py -- <robot folder> [--force])
 
-  * wheel joints        -> frontLeft / frontRight / backLeft / backRight drive motors
+  * wheel joints        -> drive motors frontLeft #0, backLeft #1, frontRight #2, backRight #3
+                           (right side powered "- 1"); other motors get #4..#6 (7 at most)
+  * wheel elements with an empty type get type="2:0" offset="+/0"
   * prismatic joints    -> one "lift" motor per connected slide chain (all stages powered together)
   * free revolute       -> a motor named after the joint's child link
   * limited revolute    -> a servo
@@ -26,13 +28,26 @@ for j in root.findall("joint"):
     J.append(dict(name=j.get("name"), type=j.get("type"), parent=j.find("parent").get("link"), child=j.find("child").get("link"),
                   origin=[float(x) for x in j.find("origin").get("xyz").split()], wheel=j.find("wheel") is not None,
                   limited=lim is not None and (lim.get("lower") or "") != "" and (lim.get("upper") or "") != ""))
-out = []
+# A wheel element with an empty type breaks the importer; default to mecanum.
+for w in root.iter("wheel"):
+    if not (w.get("type") or "").strip(): w.set("type", "2:0")
+    if not (w.get("offset") or "").strip(): w.set("offset", "+/0")
+cm = sorted(f for f in os.listdir(folder) if f.lower().endswith(".stl") and "cm" in os.path.splitext(f)[0].split("unitycomp_")[-1])
+if cm: print("WARNING: leave these colour meshes out of a web-importer upload (they crash parseURDF):", ", ".join(cm))
+
+# Drive motors: the game drives index 0 = front-left, 1 = back-left, 2 = front-right, 3 = back-right,
+# and right-side wheels are powered "- 1" or the two sides fight. VRS frame: front +Z, left +X.
+DRIVE_SLOT = {"frontLeft": 0, "backLeft": 1, "frontRight": 2, "backRight": 3}
+MAX_MOTORS = 7  # BioBuzz has drive slots for motor index 0..6
+out, drive = [], []
 wheels = [j for j in J if j["wheel"]]
 if wheels:
     cx = sum(j["origin"][0] for j in wheels) / len(wheels); cz = sum(j["origin"][2] for j in wheels) / len(wheels)
-    for i, j in enumerate(sorted(wheels, key=lambda j: (-j["origin"][2], -j["origin"][0]))):
-        nm = ("front" if j["origin"][2] > cz else "back") + ("Left" if j["origin"][0] > cx else "Right")  # VRS: front +Z, left +X
-        out.append(("motor", nm, [j["name"]]))
+    for j in wheels:
+        nm = ("front" if j["origin"][2] > cz else "back") + ("Left" if j["origin"][0] > cx else "Right")
+        if any(d[1] == nm for d in drive): print("WARNING: two wheels at %s; %s gets no motor" % (nm, j["name"])); continue
+        drive.append(("motor", nm, [j["name"]], DRIVE_SLOT[nm], "-" if nm.endswith("Right") else "+"))
+drive.sort(key=lambda d: d[3])
 # prismatic chains: joints sharing links belong together
 pris = [j for j in J if j["type"] == "prismatic"]
 groups = []
@@ -46,16 +61,22 @@ for j in J:
     if j["wheel"] or j["type"] != "revolute": continue
     out.append(("servo" if j["limited"] else "motor", "%s %s" % ("servo" if j["limited"] else "motor", j["child"]), [j["name"]]))
 
-mi = si = 0
-for kind, nm, js in out:
-    pw = ",".join("%s + 1" % n for n in js)
+mi, si, rows = 4, 0, []  # non-drive motors start at index 4
+for kind, nm, js, *slot in drive + [o + (None, "+") for o in out]:
+    idx, sign = slot
+    pw = ",".join("%s %s 1" % (n, sign) for n in js)
     if kind == "motor":
-        e = ET.SubElement(root, "motor", name=nm, index=str(mi), brand="3", ratio="20:1"); mi += 1
+        if idx is None:
+            if mi >= MAX_MOTORS: print("WARNING: no motor slot left for %s; max %d motors" % (nm, MAX_MOTORS)); continue
+            idx = mi; mi += 1
+        # ratio must be a plain integer: the importer reads it with int.TryParse ("20:1" fails)
+        e = ET.SubElement(root, "motor", name=nm, index=str(idx), brand="3", ratio="20")
         ET.SubElement(e, "override", rpm="300", torque="297.4", encoder="560")
     else:
         e = ET.SubElement(root, "servo", name=nm, index=str(si), brand="0", ratio="0", continuous="false"); si += 1
         ET.SubElement(e, "override", rpm="0.5", torque="13.5")
     ET.SubElement(e, "powered", joints=pw)
+    rows.append("%-6s %-22s %s %s" % (kind, nm, "#%d" % idx if kind == "motor" else "", pw))
 shutil.copyfile(path, path + ".bak")
 tree.write(path, xml_declaration=True, encoding="unicode")
-for kind, nm, js in out: print("%-6s %-22s %s" % (kind, nm, ", ".join(js)))
+print("\n".join(rows))

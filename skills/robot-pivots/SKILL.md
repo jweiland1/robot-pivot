@@ -88,10 +88,19 @@ Scripts live in this skill's `scripts/` folder. Call them by absolute path.
    blender --background --python scripts/to_vrs.py -- "<name> pivoted.blend" "<out>/vrs/<name>" --name "<name>" [--exclude "obj;PIVOT branch"]
    ```
    This writes one STL per moving body (mm), joint origins in cm (Y up, front +Z), wheel joints with no STL (the
-   importer spawns its own wheels), drive motors named frontLeft/frontRight/backLeft/backRight, a motor for each
+   importer spawns its own wheels), drive motors frontLeft/backLeft/frontRight/backRight (index 0-3), a motor for each
    free joint and a servo for each limited one. Use `--exclude` for game pieces and for sub-assemblies that aren't
    mounted on the robot. To check it, run `pivots.py -- urdf` on the new folder and look at the render.
    For a VRS folder that has joints but no motors, run `python scripts/vrs_motors.py "<folder>"`.
+   Rules the BioBuzz importer needs (both scripts follow them, so the folder loads and drives with no hand edits):
+   - Drive motor indices: 0 front-left, 1 back-left, 2 front-right, 3 back-right, placed by joint origin
+     (+Z is front, +X is the robot's left). Other motors get index 4 and up, 7 motors at most.
+   - Right-side drive wheels are powered `"<joint> - 1"`, left-side `"<joint> + 1"`. Otherwise the sides fight
+     and the robot only twitches.
+   - `ratio` is a plain integer (`"20"`, not `"20:1"`): the importer parses it with int.TryParse.
+   - A `<wheel>` never has an empty `type`; unknown wheels get `type="2:0" offset="+/0"` (mecanum).
+   - Don't upload `unitycomp_NcmM.stl` colour meshes to the web importer: they make parseURDF throw a
+     NullReferenceException. `to_vrs.py` never writes them; `vrs_motors.py` warns when a folder has them.
 
 7. **Report**: list the files, the joints for each robot, and which pivots are estimated. Mention any closed-loop
    joints (a URDF link with two parents): the script keeps the first joint and stores the other in an `extra_joint`
